@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Global M5.5+ Earthquake Risk Forecast — Globe.gl</title>
+  <script src="https://unpkg.com/globe.gl@2.35.1/dist/globe.gl.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #050811;
+      color: #e6edf7;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+    #globeViz { width: 100vw; height: 100vh; }
+    .panel {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: 320px;
+      max-width: calc(100vw - 32px);
+      background: rgba(11, 18, 32, 0.84);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 12px;
+      padding: 16px;
+      z-index: 10;
+    }
+    h1 { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+    .subtitle { font-size: 12px; color: #94a3b8; line-height: 1.4; margin-bottom: 12px; }
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .metric {
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .metric .label { font-size: 11px; color: #94a3b8; }
+    .metric .value { font-size: 17px; font-weight: 700; color: #f97316; font-variant-numeric: tabular-nums; }
+    .metric .sub { font-size: 11px; color: #cbd5e1; }
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      padding-top: 10px;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    button {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { background: #334155; }
+    button.active { background: #ea580c; border-color: #fb923c; }
+    input[type="range"] { width: 100%; accent-color: #f97316; }
+    .year-badge { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fb923c; }
+    .legend {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      background: rgba(11, 18, 32, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 11px;
+      color: #cbd5e1;
+    }
+    .grad-bar {
+      width: 160px;
+      height: 8px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, rgba(56,189,248,0.2), #facc15, #f97316, #ef4444);
+      margin: 4px 0 2px;
+    }
+  </style>
+</head>
+<body>
+  <div id="globeViz"></div>
+
+  <div class="panel">
+    <h1>Global M5.5+ Risk Forecast</h1>
+    <div class="subtitle">
+      Out-of-time statistical risk forecast (NOT a prediction of the exact day or place of an earthquake).
+      Trained on 2000–2014; tested on 2018–2025.
+    </div>
+
+    <div class="metrics" id="metricsBox">
+      <div class="metric">
+        <div class="label">Top 5% Capture (2018–25)</div>
+        <div class="value" id="mTop5">—</div>
+        <div class="sub" id="mBaseTop5">Baseline: —</div>
+      </div>
+      <div class="metric">
+        <div class="label">ROC AUC (2018–25)</div>
+        <div class="value" id="mAuc">—</div>
+        <div class="sub" id="mBaseAuc">Baseline: —</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="row">
+        <span class="year-badge" id="yearLabel">2018</span>
+        <span style="font-size:12px;color:#94a3b8" id="eventCount">— events</span>
+      </div>
+      <input id="yearSlider" type="range" min="0" max="8" value="0" step="1" />
+      <div class="row">
+        <button id="playBtn">Play</button>
+        <button id="spinBtn" class="active">Auto-spin</button>
+        <button id="heatBtn" class="active">Heatmap</button>
+      </div>
+      <div style="font-size:11px;color:#94a3b8" id="yearDetail">
+        Loading outputs/globe_data.json...
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div>Forecasted Annual M5.5+ Risk</div>
+    <div class="grad-bar"></div>
+    <div style="display:flex;justify-content:space-between;color:#94a3b8">
+      <span>Low</span><span>Moderate</span><span>High</span>
+    </div>
+  </div>
+
+  <script>
+    const world = Globe()
+      .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-night.jpg')
+      .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
+      .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+      .atmosphereColor('#38bdf8')
+      .atmosphereAltitude(0.18)
+      .heatmapPointLat('lat')
+      .heatmapPointLng('lng')
+      .heatmapPointWeight('weight')
+      .heatmapBandwidth(2.2)
+      .heatmapColorSaturation(2.6)
+      .heatmapTopAltitude(0.06)
+      .pointLat('lat')
+      .pointLng('lng')
+      .pointAltitude(d => Math.min(0.32, 0.02 + (d.mag - 5.4) * 0.08))
+      .pointRadius(d => 0.16 + (d.mag - 5.5) * 0.18)
+      .pointColor(d => d.mag >= 7.0 ? '#ef4444' : d.mag >= 6.5 ? '#f97316' : '#facc15')
+      .pointLabel(d => `<b>M${d.mag.toFixed(1)}</b> — ${d.place || 'Unknown location'}`)
+      .ringLat('lat')
+      .ringLng('lng')
+      .ringColor(() => t => `rgba(251,146,60,${1 - t})`)
+      .ringMaxRadius(d => 2 + (d.mag - 5.5) * 2.5)
+      .ringPropagationSpeed(2.5)
+      .ringRepeatPeriod(1400)(document.getElementById('globeViz'));
+
+    world.controls().autoRotate = true;
+    world.controls().autoRotateSpeed = 0.55;
+    world.pointOfView({ lat: 18, lng: 140, altitude: 2.3 });
+
+    let data = null;
+    let currentIdx = 0;
+    let showHeat = true;
+    let playTimer = null;
+
+    function renderYear(idx) {
+      if (!data) return;
+      currentIdx = idx;
+      const year = data.years[idx];
+      document.getElementById('yearSlider').value = idx;
+      document.getElementById('yearLabel').textContent = year === '2026' ? '2026*' : year;
+
+      const probs = data.risk[year] || [];
+      const heatPoints = showHeat
+        ? data.cells
+            .map((c, i) => ({ lat: c[0], lng: c[1], weight: probs[i] || 0 }))
+            .filter(d => d.weight >= 0.02)
+        : [];
+      world.heatmapsData(showHeat ? [heatPoints] : []);
+
+      const evs = (data.events[year] || []).map(e => ({
+        lat: e[0], lng: e[1], mag: e[2], place: e[3]
+      }));
+      world.pointsData(evs);
+      world.ringsData(evs.filter(e => e.mag >= 6.5));
+      document.getElementById('eventCount').textContent = `${evs.length} M5.5+ events`;
+
+      const row = data.metrics.per_year.find(r => String(r.year) === year);
+      if (row) {
+        document.getElementById('yearDetail').textContent =
+          `${year}: Model top-5% captured ${(row.model_top5 * 100).toFixed(1)}% vs baseline ${(row.baseline_top5 * 100).toFixed(1)}% (${row.hits} active cells).`;
+      } else {
+        document.getElementById('yearDetail').textContent =
+          `*2026 is a partial year (${data.metrics.data.end_date}); excluded from 2018–2025 test metrics.`;
+      }
+    }
+
+    fetch('./outputs/globe_data.json')
+      .then(r => r.json())
+      .then(json => {
+        data = json;
+        const p = json.metrics.pooled_test_2018_2025;
+        document.getElementById('mTop5').textContent = `${(p.model_top5 * 100).toFixed(1)}%`;
+        document.getElementById('mBaseTop5').textContent = `Baseline: ${(p.baseline_top5 * 100).toFixed(1)}%`;
+        document.getElementById('mAuc').textContent = p.model_roc_auc.toFixed(3);
+        document.getElementById('mBaseAuc').textContent = `Baseline: ${p.baseline_roc_auc.toFixed(3)}`;
+        const slider = document.getElementById('yearSlider');
+        slider.max = json.years.length - 1;
+        renderYear(0);
+      })
+      .catch(err => {
+        document.getElementById('yearDetail').textContent = 'Run python3 -m http.server to load outputs/globe_data.json';
+      });
+
+    document.getElementById('yearSlider').addEventListener('input', e => renderYear(Number(e.target.value)));
+    document.getElementById('spinBtn').addEventListener('click', e => {
+      const next = !world.controls().autoRotate;
+      world.controls().autoRotate = next;
+      e.target.classList.toggle('active', next);
+    });
+    document.getElementById('heatBtn').addEventListener('click', e => {
+      showHeat = !showHeat;
+      e.target.classList.toggle('active', showHeat);
+      renderYear(currentIdx);
+    });
+    document.getElementById('playBtn').addEventListener('click', e => {
+      if (playTimer) {
+        clearInterval(playTimer);
+        playTimer = null;
+        e.target.textContent = 'Play';
+        e.target.classList.remove('active');
+      } else {
+        e.target.textContent = 'Pause';
+        e.target.classList.add('active');
+        playTimer = setInterval(() => {
+          renderYear((currentIdx + 1) % data.years.length);
+        }, 1600);
+      }
+    });
+  </script>
+</body>
+</html>
